@@ -2,6 +2,11 @@
 
 ## tm.hyslaw (development version)
 
+- Internal refactor: shared module UI/server helpers and tighter
+  classification and plot internals. No user-facing API change;
+  [`classify_hyslaw()`](https://ygma-bitc.github.io/tm.hyslaw/reference/classify_hyslaw.md)
+  behavior is unchanged.
+
 - Added
   [`plot_edish_interactive()`](https://ygma-bitc.github.io/tm.hyslaw/reference/plot_edish_interactive.md)
   (`plotly` scatter with subject-level hover showing peak values, peak
@@ -12,6 +17,7 @@
   the plot.
   [`plot_edish()`](https://ygma-bitc.github.io/tm.hyslaw/reference/plot_edish.md)
   continues to return a static `ggplot`.
+
 - eDISH log axes tick at powers of ten with plain labels (`0.1`, `1`,
   `10`), and the reproducible code includes `log_axes`.
 
