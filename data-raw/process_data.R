@@ -5,30 +5,21 @@
 
 pilot_base <- paste(
   "https://raw.githubusercontent.com/cdisc-org/sdtm-adam-pilot-project/master",
-  "updated-pilot-submission-package/900172/m5/datasets/cdiscpilot01",
-  "analysis/adam/datasets",
+  "updated-pilot-submission-package/900172/m5/datasets/cdiscpilot01/analysis/adam/datasets",
   sep = "/"
 )
-
-dest_dir <- if (dir.exists("data-raw")) {
-  "data-raw"
-} else {
-  stop("Run this script from the tm.hyslaw repository root.", call. = FALSE)
-}
+if (!dir.exists("data-raw")) stop("Run this script from the tm.hyslaw repository root.", call. = FALSE)
 
 download_pilot <- function(filename) {
-  dest <- file.path(dest_dir, filename)
+  dest <- file.path("data-raw", filename)
   if (file.exists(dest)) {
     message("Already present: ", dest)
     return(invisible(dest))
   }
-  url <- paste(pilot_base, filename, sep = "/")
   message("Downloading ", filename, " from CDISC Pilot (attribute to CDISC).")
-  utils::download.file(url, destfile = dest, mode = "wb", quiet = TRUE)
+  utils::download.file(paste(pilot_base, filename, sep = "/"), destfile = dest, mode = "wb", quiet = TRUE)
   dest
 }
 
-download_pilot("adsl.xpt")
-download_pilot("adlbc.xpt")
-
+invisible(lapply(c("adsl.xpt", "adlbc.xpt"), download_pilot))
 message("XPTs are gitignored. Use shiny::runApp(\"app.R\") to load them.")

@@ -21,138 +21,98 @@ make_synthetic_hyslaw_data <- function(n_extra = 6L, seed = 20260829L) {
   checkmate::assert_integerish(seed, len = 1L)
 
   origin <- as.Date("2024-01-01")
-  uln <- list(ALT = 40, AST = 40, BILI = 17, ALP = 120)
+  params <- c("ALT", "AST", "BILI", "ALP")
+  uln <- c(ALT = 40, AST = 40, BILI = 17, ALP = 120)
+  param_names <- c(
+    ALT = "Alanine Aminotransferase (U/L)",
+    AST = "Aspartate Aminotransferase (U/L)",
+    BILI = "Bilirubin (umol/L)",
+    ALP = "Alkaline Phosphatase (U/L)"
+  )
 
-  lab_row <- function(usubjid, paramcd, multiple, ady, ontrt = "Y") {
+  panel <- function(usubjid, ady, mults, ontrt = "Y") {
+    ady_i <- as.integer(ady)
     data.frame(
       STUDYID = "HYLAW-SYN",
       USUBJID = usubjid,
-      PARAMCD = paramcd,
-      PARAM = switch(
-        paramcd,
-        ALT = "Alanine Aminotransferase (U/L)",
-        AST = "Aspartate Aminotransferase (U/L)",
-        BILI = "Bilirubin (umol/L)",
-        ALP = "Alkaline Phosphatase (U/L)",
-        paramcd
-      ),
-      AVAL = unname(uln[[paramcd]] * multiple),
-      ANRHI = unname(uln[[paramcd]]),
-      ADY = as.integer(ady),
-      ADT = origin + as.integer(ady),
-      AVISIT = paste("Day", ady),
+      PARAMCD = params,
+      PARAM = unname(param_names[params]),
+      AVAL = unname(uln[params] * mults),
+      ANRHI = unname(uln[params]),
+      ADY = ady_i,
+      ADT = origin + ady_i,
+      AVISIT = paste("Day", ady_i),
       ONTRTFL = ontrt,
-      ABLFL = ifelse(ady <= 0L, "Y", ""),
+      ABLFL = ifelse(ady_i <= 0L, "Y", ""),
       stringsAsFactors = FALSE
     )
   }
 
-  panel <- function(usubjid, ady, alt, ast, bili, alp, ontrt = "Y") {
-    rbind(
-      lab_row(usubjid, "ALT", alt, ady, ontrt),
-      lab_row(usubjid, "AST", ast, ady, ontrt),
-      lab_row(usubjid, "BILI", bili, ady, ontrt),
-      lab_row(usubjid, "ALP", alp, ady, ontrt)
+  patterns <- list(
+    concurrent = list(list(0L, c(0.8, 0.7, 0.6, 0.9), "N"), list(10L, c(4.2, 3.6, 1.1, 1.1), "Y"),
+                      list(16L, c(2.0, 1.8, 2.4, 1.2), "Y")),
+    peak_only = list(list(0L, c(0.9, 0.8, 0.7, 0.8), "N"), list(8L, c(4.5, 3.8, 1.0, 1.0), "Y"),
+                     list(40L, c(1.4, 1.2, 2.6, 1.1), "Y")),
+    alp_exclude = list(list(0L, c(0.8, 0.8, 0.6, 0.9), "N"), list(12L, c(3.8, 3.2, 1.0, 2.6), "Y"),
+                       list(18L, c(2.2, 1.9, 2.3, 2.4), "Y")),
+    temple = list(list(0L, c(0.7, 0.7, 0.5, 0.8), "N"), list(14L, c(5.0, 4.2, 1.2, 1.1), "Y")),
+    isolated_bili = list(list(0L, c(0.8, 0.7, 0.6, 0.9), "N"), list(20L, c(1.6, 1.4, 2.5, 1.0), "Y")),
+    normal = list(list(0L, c(0.7, 0.6, 0.5, 0.8), "N"), list(21L, c(1.2, 1.1, 0.8, 0.9), "Y"))
+  )
+
+  fixed_ids <- c(
+    "P-HY-01", "P-TEMP-01", "P-BILI-01", "P-NORM-01",
+    "I-HY-01", "I-PEAK-01", "I-ALP-01", "I-TEMP-01", "I-BILI-01", "I-NORM-01"
+  )
+  fixed_arms <- c(rep("Placebo", 4L), rep("Investigational", 6L))
+  fixed_pats <- c(
+    "concurrent", "temple", "isolated_bili", "normal",
+    "concurrent", "peak_only", "alp_exclude", "temple", "isolated_bili", "normal"
+  )
+
+  adlb_fixed <- do.call(rbind, Map(function(id, pat) {
+    do.call(rbind, lapply(patterns[[pat]], function(v) panel(id, v[[1L]], v[[2L]], v[[3L]])))
+  }, fixed_ids, fixed_pats))
+
+  make_adsl <- function(ids, arms, sex, race, country) {
+    data.frame(
+      STUDYID = "HYLAW-SYN", USUBJID = ids, TRT01A = arms, SAFFL = "Y", ITTFL = "Y",
+      SEX = sex, RACE = race, COUNTRY = country, stringsAsFactors = FALSE
     )
   }
 
-  subjects <- list(
-    list(id = "P-HY-01", arm = "Placebo", pattern = "concurrent"),
-    list(id = "P-TEMP-01", arm = "Placebo", pattern = "temple"),
-    list(id = "P-BILI-01", arm = "Placebo", pattern = "isolated_bili"),
-    list(id = "P-NORM-01", arm = "Placebo", pattern = "normal"),
-    list(id = "I-HY-01", arm = "Investigational", pattern = "concurrent"),
-    list(id = "I-PEAK-01", arm = "Investigational", pattern = "peak_only"),
-    list(id = "I-ALP-01", arm = "Investigational", pattern = "alp_exclude"),
-    list(id = "I-TEMP-01", arm = "Investigational", pattern = "temple"),
-    list(id = "I-BILI-01", arm = "Investigational", pattern = "isolated_bili"),
-    list(id = "I-NORM-01", arm = "Investigational", pattern = "normal")
+  fixed_adsl <- make_adsl(
+    fixed_ids, fixed_arms,
+    rep(c("F", "M"), 5L),
+    c("WHITE", "ASIAN", "WHITE", "BLACK", "WHITE", "ASIAN", "WHITE", "BLACK", "WHITE", "ASIAN"),
+    rep_len(c("USA", "CAN", "GBR"), length(fixed_ids))
   )
-
-  adlb_fixed <- do.call(rbind, lapply(subjects, function(s) {
-    id <- s$id
-    switch(
-      s$pattern,
-      concurrent = rbind(
-        panel(id, 0L, 0.8, 0.7, 0.6, 0.9, "N"),
-        panel(id, 10L, 4.2, 3.6, 1.1, 1.1),
-        panel(id, 16L, 2.0, 1.8, 2.4, 1.2)
-      ),
-      peak_only = rbind(
-        panel(id, 0L, 0.9, 0.8, 0.7, 0.8, "N"),
-        panel(id, 8L, 4.5, 3.8, 1.0, 1.0),
-        panel(id, 40L, 1.4, 1.2, 2.6, 1.1)
-      ),
-      alp_exclude = rbind(
-        panel(id, 0L, 0.8, 0.8, 0.6, 0.9, "N"),
-        panel(id, 12L, 3.8, 3.2, 1.0, 2.6),
-        panel(id, 18L, 2.2, 1.9, 2.3, 2.4)
-      ),
-      temple = rbind(
-        panel(id, 0L, 0.7, 0.7, 0.5, 0.8, "N"),
-        panel(id, 14L, 5.0, 4.2, 1.2, 1.1)
-      ),
-      isolated_bili = rbind(
-        panel(id, 0L, 0.8, 0.7, 0.6, 0.9, "N"),
-        panel(id, 20L, 1.6, 1.4, 2.5, 1.0)
-      ),
-      normal = rbind(
-        panel(id, 0L, 0.7, 0.6, 0.5, 0.8, "N"),
-        panel(id, 21L, 1.2, 1.1, 0.8, 0.9)
-      ),
-      stop("Unknown synthetic pattern.", call. = FALSE)
-    )
-  }))
 
   extra <- NULL
+  extra_adsl <- NULL
   if (n_extra > 0L) {
     set.seed(as.integer(seed))
-    extra_ids <- c(
-      sprintf("P-X-%02d", seq_len(n_extra)),
-      sprintf("I-X-%02d", seq_len(n_extra))
-    )
-    extra_arms <- c(
-      rep("Placebo", n_extra),
-      rep("Investigational", n_extra)
-    )
-    extra <- do.call(rbind, lapply(seq_along(extra_ids), function(i) {
+    extra_ids <- c(sprintf("P-X-%02d", seq_len(n_extra)), sprintf("I-X-%02d", seq_len(n_extra)))
+    idx <- seq_along(extra_ids)
+    extra <- do.call(rbind, lapply(extra_ids, function(id) {
       rbind(
-        panel(extra_ids[[i]], 0L, 0.6 + stats::runif(1L, 0, 0.3), 0.6, 0.5, 0.8, "N"),
-        panel(extra_ids[[i]], 21L, 0.8 + stats::runif(1L, 0, 0.5), 0.9, 0.7, 0.9)
+        panel(id, 0L, c(0.6 + stats::runif(1L, 0, 0.3), 0.6, 0.5, 0.8), "N"),
+        panel(id, 21L, c(0.8 + stats::runif(1L, 0, 0.5), 0.9, 0.7, 0.9), "Y")
       )
     }))
-    extra_adsl <- data.frame(
-      STUDYID = "HYLAW-SYN",
-      USUBJID = extra_ids,
-      TRT01A = extra_arms,
-      SAFFL = "Y",
-      ITTFL = "Y",
-      SEX = ifelse(seq_along(extra_ids) %% 2L == 0L, "F", "M"),
-      RACE = ifelse(seq_along(extra_ids) %% 3L == 0L, "ASIAN", "WHITE"),
-      COUNTRY = c("USA", "CAN", "GBR")[((seq_along(extra_ids) - 1L) %% 3L) + 1L],
-      stringsAsFactors = FALSE
+    extra_adsl <- make_adsl(
+      extra_ids,
+      c(rep("Placebo", n_extra), rep("Investigational", n_extra)),
+      ifelse(idx %% 2L == 0L, "F", "M"),
+      ifelse(idx %% 3L == 0L, "ASIAN", "WHITE"),
+      c("USA", "CAN", "GBR")[((idx - 1L) %% 3L) + 1L]
     )
-  } else {
-    extra_adsl <- NULL
   }
-
-  fixed_adsl <- data.frame(
-    STUDYID = "HYLAW-SYN",
-    USUBJID = vapply(subjects, `[[`, character(1L), "id"),
-    TRT01A = vapply(subjects, `[[`, character(1L), "arm"),
-    SAFFL = "Y",
-    ITTFL = "Y",
-    SEX = c("F", "M", "F", "M", "F", "M", "F", "M", "F", "M"),
-    RACE = c("WHITE", "ASIAN", "WHITE", "BLACK", "WHITE", "ASIAN", "WHITE", "BLACK", "WHITE", "ASIAN"),
-    COUNTRY = c("USA", "CAN", "GBR", "USA", "CAN", "GBR", "USA", "CAN", "GBR", "USA"),
-    stringsAsFactors = FALSE
-  )
 
   adsl <- rbind(fixed_adsl, extra_adsl)
   adsl$TRT01A <- factor(adsl$TRT01A, levels = c("Placebo", "Investigational"))
   adlb <- rbind(adlb_fixed, extra)
   rownames(adsl) <- NULL
   rownames(adlb) <- NULL
-
   list(ADSL = adsl, ADLB = adlb)
 }

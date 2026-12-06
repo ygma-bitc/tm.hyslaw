@@ -1,3 +1,17 @@
+#' @keywords internal
+resolve_table_classified <- function(adsl, adlb, arm_var, show_total, title, footnotes, classified, ...) {
+  checkmate::assert_string(arm_var)
+  checkmate::assert_flag(show_total)
+  checkmate::assert_string(title, null.ok = TRUE)
+  checkmate::assert_character(footnotes, null.ok = TRUE)
+  checkmate::assert_list(classified, null.ok = TRUE)
+  classified %||% {
+    checkmate::assert_data_frame(adsl)
+    classify_hyslaw(adsl = adsl, adlb = adlb, arm_var = arm_var, ...)
+  }
+}
+
+
 #' Build Hy's Law / eDISH review tables
 #'
 #' Default output is two stacked sections: maximal treatment-emergent
@@ -34,32 +48,10 @@ build_hyslaw_table <- function(adsl = NULL,
                                classified = NULL,
                                which = c("quadrant", "concurrent"),
                                ...) {
-  checkmate::assert_string(arm_var)
-  checkmate::assert_flag(show_total)
-  checkmate::assert_string(title, null.ok = TRUE)
-  checkmate::assert_character(footnotes, null.ok = TRUE)
-  checkmate::assert_list(classified, null.ok = TRUE)
   which <- unique(match.arg(which, several.ok = TRUE))
-
-  classified <- classified %||% {
-    checkmate::assert_data_frame(adsl)
-    classify_hyslaw(adsl = adsl, adlb = adlb, arm_var = arm_var, ...)
-  }
-  pieces <- lapply(which, function(sec) {
-    build_hyslaw_section(
-      classified = classified,
-      section = sec,
-      show_total = show_total,
-      arm_var = arm_var
-    )
-  })
-  tbl <- Reduce(rbind, pieces)
-  finalize_hyslaw_table(
-    tbl = tbl,
-    classified = classified,
-    title = title,
-    footnotes = footnotes
-  )
+  classified <- resolve_table_classified(adsl, adlb, arm_var, show_total, title, footnotes, classified, ...)
+  pieces <- lapply(which, function(sec) build_hyslaw_section(classified, sec, show_total, arm_var))
+  finalize_hyslaw_table(Reduce(rbind, pieces), classified, title, footnotes)
 }
 
 
@@ -87,35 +79,18 @@ build_liver_elevation_table <- function(adsl = NULL,
                                         bili_cuts = c(1.5, 2),
                                         alp_cuts = c(1.5, 2),
                                         ...) {
-  checkmate::assert_string(arm_var)
-  checkmate::assert_flag(show_total)
-  checkmate::assert_string(title, null.ok = TRUE)
-  checkmate::assert_character(footnotes, null.ok = TRUE)
-  checkmate::assert_numeric(at_cuts, lower = 0, finite = TRUE, min.len = 1L)
-  checkmate::assert_numeric(bili_cuts, lower = 0, finite = TRUE, min.len = 1L)
-  checkmate::assert_numeric(alp_cuts, lower = 0, finite = TRUE, min.len = 1L)
-
-  classified <- classified %||% {
-    checkmate::assert_data_frame(adsl)
-    classify_hyslaw(adsl = adsl, adlb = adlb, arm_var = arm_var, ...)
+  for (nm in c("at_cuts", "bili_cuts", "alp_cuts")) {
+    checkmate::assert_numeric(get(nm), lower = 0, finite = TRUE, min.len = 1L, .var.name = nm)
   }
+  classified <- resolve_table_classified(adsl, adlb, arm_var, show_total, title, footnotes, classified, ...)
   tbl <- build_hyslaw_section(
     classified = classified,
     section = "elevation",
     show_total = show_total,
     arm_var = arm_var,
-    extra_args = list(
-      at_cuts = at_cuts,
-      bili_cuts = bili_cuts,
-      alp_cuts = alp_cuts
-    )
+    extra_args = list(at_cuts = at_cuts, bili_cuts = bili_cuts, alp_cuts = alp_cuts)
   )
-  finalize_hyslaw_table(
-    tbl = tbl,
-    classified = classified,
-    title = title,
-    footnotes = footnotes
-  )
+  finalize_hyslaw_table(tbl, classified, title, footnotes)
 }
 
 
@@ -136,9 +111,7 @@ hyslaw_listing <- function(adsl = NULL,
                            which = c("notable", "all"),
                            ...) {
   which <- match.arg(which)
-  if (is.null(classified)) {
-    classified <- classify_hyslaw(adsl = adsl, adlb = adlb, ...)
-  }
+  classified <- classified %||% classify_hyslaw(adsl = adsl, adlb = adlb, ...)
   subjects <- classified$subjects
   if (is.null(subjects) || nrow(subjects) == 0L) {
     return(subjects)
@@ -152,27 +125,12 @@ hyslaw_listing <- function(adsl = NULL,
   }
   cols <- intersect(
     c(
-      classified$subject_var,
-      classified$arm_var,
-      "edish_quadrant_label",
-      "cdish_quadrant_label",
-      "peak_alt_uln",
-      "peak_ast_uln",
-      "peak_altast_uln",
-      "peak_bili_uln",
-      "peak_alp_uln",
-      "peak_altast_bl",
-      "peak_bili_bl",
-      "r_ratio",
-      "injury_pattern",
-      "alp_missing",
-      "concurrent_hyslaw",
-      "alp_elevated_in_window",
-      "potential_hyslaw",
-      "concurrent_cholestatic",
-      "concurrent_altast_adt",
-      "concurrent_bili_adt",
-      "concurrent_alp_adt"
+      classified$subject_var, classified$arm_var,
+      "edish_quadrant_label", "cdish_quadrant_label",
+      "peak_alt_uln", "peak_ast_uln", "peak_altast_uln", "peak_bili_uln", "peak_alp_uln",
+      "peak_altast_bl", "peak_bili_bl", "r_ratio", "injury_pattern", "alp_missing",
+      "concurrent_hyslaw", "alp_elevated_in_window", "potential_hyslaw", "concurrent_cholestatic",
+      "concurrent_altast_adt", "concurrent_bili_adt", "concurrent_alp_adt"
     ),
     names(subjects)
   )
@@ -233,22 +191,7 @@ default_hyslaw_footnotes <- function(classified = NULL) {
 
 
 #' @keywords internal
-hyslaw_col_layout <- function(arm_var, show_total) {
-  lyt <- rtables::basic_table()
-  lyt <- rtables::split_cols_by(lyt, arm_var)
-  if (isTRUE(show_total)) {
-    lyt <- rtables::add_overall_col(lyt, "Total")
-  }
-  rtables::add_colcounts(lyt)
-}
-
-
-#' @keywords internal
-build_hyslaw_section <- function(classified,
-                                 section,
-                                 show_total,
-                                 arm_var,
-                                 extra_args = list()) {
+build_hyslaw_section <- function(classified, section, show_total, arm_var, extra_args = list()) {
   if (isTRUE(classified$empty) || NROW(classified$subjects) == 0L) {
     stop("No laboratory records remain after filtering the analysis population.", call. = FALSE)
   }
@@ -272,38 +215,25 @@ build_hyslaw_section <- function(classified,
     elevation = a_liver_elevation_counts,
     stop("Unknown table section.", call. = FALSE)
   )
-  args <- c(
-    list(
-      classified = classified,
-      op = cut_op_label(classified$compare %||% ">=")
-    ),
-    extra_args
-  )
-
-  lyt <- hyslaw_col_layout(arm_var, show_total)
-  lyt <- rtables::analyze(
-    lyt,
-    vars = classified$subject_var,
-    afun = afun,
-    extra_args = args,
-    show_labels = "hidden",
-    table_names = paste0("hyslaw_", section)
-  )
-  rtables::build_table(
-    lyt = lyt,
-    df = subjects,
-    alt_counts_df = alt_counts
-  )
+  lyt <- rtables::basic_table() |> rtables::split_cols_by(arm_var)
+  if (isTRUE(show_total)) lyt <- rtables::add_overall_col(lyt, "Total")
+  lyt <- lyt |>
+    rtables::add_colcounts() |>
+    rtables::analyze(
+      vars = classified$subject_var,
+      afun = afun,
+      extra_args = c(list(classified = classified, op = cut_op_label(classified$compare %||% ">=")), extra_args),
+      show_labels = "hidden",
+      table_names = paste0("hyslaw_", section)
+    )
+  rtables::build_table(lyt = lyt, df = subjects, alt_counts_df = alt_counts)
 }
 
 
 #' @keywords internal
 finalize_hyslaw_table <- function(tbl, classified, title, footnotes) {
   op <- cut_op_label(classified$compare %||% ">=")
-  if (is.null(title) || !nzchar(title)) {
-    title <- "Hy's Law monitoring (exploratory)"
-  }
-  rtables::main_title(tbl) <- title
+  rtables::main_title(tbl) <- if (is.null(title) || !nzchar(title)) "Hy's Law monitoring (exploratory)" else title
   rtables::subtitles(tbl) <- c(
     sprintf(
       "Peak eDISH cuts: ALT/AST %s %sx ULN, BILI %s %sx ULN (on-treatment maxima)",
@@ -311,33 +241,28 @@ finalize_hyslaw_table <- function(tbl, classified, title, footnotes) {
     ),
     sprintf(
       "Concurrent window: %s days after ALT/AST elevation; ALP exclusion %s; operator %s",
-      classified$window_days,
-      if (isTRUE(classified$exclude_alp)) "on" else "off",
-      op
+      classified$window_days, if (isTRUE(classified$exclude_alp)) "on" else "off", op
     )
   )
   notes <- footnotes %||% default_hyslaw_footnotes(classified)
-  if (length(notes) > 0L) {
-    rtables::main_footer(tbl) <- notes
-  }
+  if (length(notes) > 0L) rtables::main_footer(tbl) <- notes
   tbl
 }
 
 
 #' @keywords internal
+hyslaw_table_rows <- function(labels, counts, indents, n_col) {
+  rows <- lapply(counts, function(n) if (is.null(n)) rtables::rcell(NULL) else format_count_pct(n, n_col))
+  names(rows) <- labels
+  rtables::in_rows(.list = rows, .indent_mods = as.integer(indents))
+}
+
+
+#' @keywords internal
 a_edish_quadrant_counts <- function(df, .N_col, classified, op, ...) {
-  n_hyslaw <- sum(df$edish_quadrant == "hyslaw", na.rm = TRUE)
-  n_temple <- sum(df$edish_quadrant == "temple", na.rm = TRUE)
-  n_iso <- sum(df$edish_quadrant == "isolated_bili", na.rm = TRUE)
-  n_norm <- sum(df$edish_quadrant == "normal", na.rm = TRUE)
-  rows <- list(
-    rtables::rcell(NULL),
-    format_count_pct(n_hyslaw, .N_col),
-    format_count_pct(n_temple, .N_col),
-    format_count_pct(n_iso, .N_col),
-    format_count_pct(n_norm, .N_col)
-  )
-  names(rows) <- c(
+  quads <- c("hyslaw", "temple", "isolated_bili", "normal")
+  counts <- c(list(NULL), lapply(quads, function(q) sum(df$edish_quadrant == q, na.rm = TRUE)))
+  labels <- c(
     "Maximal treatment-emergent liver tests (peak eDISH)",
     sprintf(
       "ALT or AST %s %sx ULN and BILI %s %sx ULN (peak Hy's Law quadrant)",
@@ -347,29 +272,23 @@ a_edish_quadrant_counts <- function(df, .N_col, classified, op, ...) {
     "Cholestasis (isolated hyperbilirubinemia)",
     "Normal or near normal"
   )
-  rtables::in_rows(.list = rows, .indent_mods = c(0L, 1L, 1L, 1L, 1L))
+  hyslaw_table_rows(labels, counts, c(0L, 1L, 1L, 1L, 1L), .N_col)
 }
 
 
 #' @keywords internal
 a_hyslaw_concurrent_counts <- function(df, .N_col, classified, op, ...) {
-  n_conc <- sum(isTRUE_na_false(df$concurrent_hyslaw))
-  n_pot <- sum(isTRUE_na_false(df$potential_hyslaw))
-  n_alp <- sum(isTRUE_na_false(df$concurrent_hyslaw) & isTRUE_na_false(df$alp_elevated_in_window))
-  n_chol <- sum(isTRUE_na_false(df$concurrent_cholestatic))
-  rows <- list(
-    rtables::rcell(NULL),
-    format_count_pct(n_conc, .N_col),
-    format_count_pct(n_alp, .N_col),
-    format_count_pct(n_pot, .N_col),
-    format_count_pct(n_chol, .N_col)
+  conc <- isTRUE_na_false(df$concurrent_hyslaw)
+  counts <- list(
+    NULL,
+    sum(conc),
+    sum(conc & isTRUE_na_false(df$alp_elevated_in_window)),
+    sum(isTRUE_na_false(df$potential_hyslaw)),
+    sum(isTRUE_na_false(df$concurrent_cholestatic))
   )
-  names(rows) <- c(
+  labels <- c(
     sprintf("Biochemical concurrent Hy's Law (%s-day window)", classified$window_days),
-    sprintf(
-      "ALT or AST %s %sx ULN and BILI %s %sx ULN in window",
-      op, classified$alt_cut, op, classified$bili_cut
-    ),
+    sprintf("ALT or AST %s %sx ULN and BILI %s %sx ULN in window", op, classified$alt_cut, op, classified$bili_cut),
     sprintf("Concurrent with ALP %s %sx ULN in window", op, classified$alp_cut),
     "Potential Hy's Law after ALP exclusion",
     sprintf(
@@ -377,70 +296,42 @@ a_hyslaw_concurrent_counts <- function(df, .N_col, classified, op, ...) {
       op, classified$bili_cut, classified$window_days, op, classified$alp_cut
     )
   )
-  rtables::in_rows(.list = rows, .indent_mods = c(0L, 1L, 1L, 1L, 1L))
+  hyslaw_table_rows(labels, counts, c(0L, 1L, 1L, 1L, 1L), .N_col)
 }
 
 
 #' @keywords internal
-a_liver_elevation_counts <- function(df,
-                                     .N_col,
-                                     classified,
-                                     op,
-                                     at_cuts,
-                                     bili_cuts,
-                                     alp_cuts,
-                                     ...) {
-  row_cut <- function(label, n, indent) {
-    val <- if (is.null(n)) rtables::rcell(NULL) else format_count_pct(n, .N_col)
-    list(name = label, val = val, indent = indent)
-  }
-  items <- list(
-    row_cut("Peak on-treatment elevations", NULL, 0L)
+a_liver_elevation_counts <- function(df, .N_col, classified, op, at_cuts, bili_cuts, alp_cuts, ...) {
+  cmp <- classified$compare %||% ">="
+  specs <- list(
+    list("ALT", df$peak_alt_uln, at_cuts),
+    list("AST", df$peak_ast_uln, at_cuts),
+    list("ALT or AST", df$peak_altast_uln, at_cuts),
+    list("Bilirubin", df$peak_bili_uln, bili_cuts),
+    list("ALP", df$peak_alp_uln, alp_cuts)
   )
-
-  add_cuts <- function(items, header, values, cuts, indent_header = 1L) {
-    items[[length(items) + 1L]] <- row_cut(header, NULL, indent_header)
-    for (cut in cuts) {
-      n <- sum(meets_cut(values, cut, classified$compare %||% ">="))
-      items[[length(items) + 1L]] <- row_cut(
-        sprintf("%s %s %sx ULN", header, op, cut),
-        n,
-        indent_header + 1L
-      )
-    }
-    items
+  labels <- "Peak on-treatment elevations"
+  counts <- list(NULL)
+  indents <- 0L
+  for (sp in specs) {
+    labels <- c(labels, sp[[1L]], sprintf("%s %s %sx ULN", sp[[1L]], op, sp[[3L]]))
+    counts <- c(counts, list(NULL), lapply(sp[[3L]], function(cut) sum(meets_cut(sp[[2L]], cut, cmp))))
+    indents <- c(indents, 1L, rep(2L, length(sp[[3L]])))
   }
 
-  items <- add_cuts(items, "ALT", df$peak_alt_uln, at_cuts)
-  items <- add_cuts(items, "AST", df$peak_ast_uln, at_cuts)
-  items <- add_cuts(items, "ALT or AST", df$peak_altast_uln, at_cuts)
-  items <- add_cuts(items, "Bilirubin", df$peak_bili_uln, bili_cuts)
-  items <- add_cuts(items, "ALP", df$peak_alp_uln, alp_cuts)
-
-  n_conc <- sum(isTRUE_na_false(df$concurrent_hyslaw))
-  n_alp <- sum(isTRUE_na_false(df$concurrent_hyslaw) & isTRUE_na_false(df$alp_elevated_in_window))
-  n_pot <- sum(isTRUE_na_false(df$potential_hyslaw))
-  items[[length(items) + 1L]] <- row_cut(
+  conc <- isTRUE_na_false(df$concurrent_hyslaw)
+  labels <- c(
+    labels,
     sprintf(
       "Combination: ALT or AST %s %sx ULN and BILI %s %sx ULN in %s-day window",
       op, classified$alt_cut, op, classified$bili_cut, classified$window_days
     ),
-    n_conc,
-    1L
-  )
-  items[[length(items) + 1L]] <- row_cut(
     sprintf("ALP %s %sx ULN in window", if (identical(op, ">")) "<=" else "<", classified$alp_cut),
-    n_pot,
-    2L
+    sprintf("ALP %s %sx ULN in window", op, classified$alp_cut)
   )
-  items[[length(items) + 1L]] <- row_cut(
-    sprintf("ALP %s %sx ULN in window", op, classified$alp_cut),
-    n_alp,
-    2L
+  counts <- c(
+    counts,
+    list(sum(conc), sum(isTRUE_na_false(df$potential_hyslaw)), sum(conc & isTRUE_na_false(df$alp_elevated_in_window)))
   )
-
-  rows <- lapply(items, `[[`, "val")
-  names(rows) <- vapply(items, `[[`, character(1L), "name")
-  indents <- vapply(items, `[[`, integer(1L), "indent")
-  rtables::in_rows(.list = rows, .indent_mods = indents)
+  hyslaw_table_rows(labels, counts, c(indents, 1L, 2L, 2L), .N_col)
 }

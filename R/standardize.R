@@ -11,25 +11,27 @@ standardize_adsl <- function(adsl) {
   checkmate::assert_data_frame(adsl)
   assert_required_cols(adsl, "USUBJID")
 
-  trt01a <- if ("TRT01A" %in% names(adsl)) {
-    adsl[["TRT01A"]]
-  } else if ("ARM" %in% names(adsl)) {
-    adsl[["ARM"]]
-  } else {
-    rep("Treatment A", nrow(adsl))
-  }
-
+  trt_col <- first_present(adsl, c("TRT01A", "ARM"))
   out <- adsl
   out$STUDYID <- as.character(hy_col_or(adsl, "STUDYID", "MOCK-STUDY"))
   out$USUBJID <- as.character(adsl$USUBJID)
-  out$TRT01A <- as.character(trt01a)
+  out$TRT01A <- as.character(if (is.null(trt_col)) rep("Treatment A", nrow(adsl)) else adsl[[trt_col]])
   out$SAFFL <- as.character(hy_col_or(adsl, "SAFFL", "Y"))
   out$ITTFL <- as.character(hy_col_or(adsl, "ITTFL", out$SAFFL))
-  out$SEX <- as.character(hy_col_or(adsl, "SEX", NA_character_))
-  out$RACE <- as.character(hy_col_or(adsl, "RACE", NA_character_))
-  out$COUNTRY <- as.character(hy_col_or(adsl, "COUNTRY", NA_character_))
-
+  for (col in c("SEX", "RACE", "COUNTRY")) {
+    out[[col]] <- as.character(hy_col_or(adsl, col, NA_character_))
+  }
   out[!duplicated(out$USUBJID), , drop = FALSE]
+}
+
+
+#' @keywords internal
+require_first_col <- function(df, candidates, required_name) {
+  col <- first_present(df, candidates)
+  if (is.null(col)) {
+    stop(sprintf("[ADLB] Missing required column(s): %s", required_name), call. = FALSE)
+  }
+  col
 }
 
 
@@ -47,72 +49,41 @@ standardize_adlb <- function(adlb, adsl = NULL) {
   checkmate::assert_data_frame(adsl, null.ok = TRUE)
   assert_required_cols(adlb, "USUBJID")
 
-  aval_var <- first_present(adlb, c("AVAL", "LBSTRESN"))
-  if (is.null(aval_var)) {
-    stop("[ADLB] Missing required column(s): AVAL", call. = FALSE)
-  }
-  anrhi_var <- first_present(adlb, c("ANRHI", "A1HI", "LBSTNRHI"))
-  if (is.null(anrhi_var)) {
-    stop("[ADLB] Missing required column(s): ANRHI", call. = FALSE)
-  }
+  aval_var <- require_first_col(adlb, c("AVAL", "LBSTRESN"), "AVAL")
+  anrhi_var <- require_first_col(adlb, c("ANRHI", "A1HI", "LBSTNRHI"), "ANRHI")
+  paramcd_var <- require_first_col(adlb, c("PARAMCD", "LBTESTCD"), "PARAMCD")
 
-  paramcd <- if ("PARAMCD" %in% names(adlb)) {
-    as.character(adlb$PARAMCD)
-  } else if ("LBTESTCD" %in% names(adlb)) {
-    as.character(adlb$LBTESTCD)
-  } else {
-    stop("[ADLB] Missing required column(s): PARAMCD", call. = FALSE)
-  }
-  paramcd[toupper(paramcd) == "ALKPH"] <- "ALP"
-  paramcd[toupper(paramcd) == "TBILI"] <- "BILI"
+  paramcd <- toupper(trimws(as.character(adlb[[paramcd_var]])))
+  paramcd[paramcd == "ALKPH"] <- "ALP"
+  paramcd[paramcd == "TBILI"] <- "BILI"
 
   out <- adlb
   out$STUDYID <- as.character(hy_col_or(adlb, "STUDYID", "MOCK-STUDY"))
   out$USUBJID <- as.character(adlb$USUBJID)
-  out$PARAMCD <- toupper(trimws(paramcd))
-  out$PARAM <- as.character(hy_col_or(adlb, "PARAM", hy_col_or(adlb, "LBTEST", out$PARAMCD)))
+  out$PARAMCD <- paramcd
+  out$PARAM <- as.character(hy_col_or(adlb, "PARAM", hy_col_or(adlb, "LBTEST", paramcd)))
   out$AVAL <- as.numeric(adlb[[aval_var]])
   out$ANRHI <- as.numeric(adlb[[anrhi_var]])
-  out$ADT <- if ("ADT" %in% names(adlb)) {
-    hy_to_date(adlb$ADT)
-  } else if ("LBDTC" %in% names(adlb)) {
-    hy_to_date(adlb$LBDTC)
-  } else {
-    as.Date(rep(NA, nrow(adlb)))
-  }
-  out$ADY <- if ("ADY" %in% names(adlb)) {
-    as.numeric(adlb$ADY)
-  } else if ("LBDY" %in% names(adlb)) {
-    as.numeric(adlb$LBDY)
-  } else {
-    as.numeric(rep(NA, nrow(adlb)))
-  }
-  if ("AVISIT" %in% names(adlb)) {
-    out$AVISIT <- as.character(adlb$AVISIT)
-  } else if ("VISIT" %in% names(adlb)) {
-    out$AVISIT <- as.character(adlb$VISIT)
-  }
-  if ("ONTRTFL" %in% names(adlb)) {
-    out$ONTRTFL <- as.character(adlb$ONTRTFL)
-  }
-  if ("ABLFL" %in% names(adlb)) {
-    out$ABLFL <- as.character(adlb$ABLFL)
-  }
-  if ("BASE" %in% names(adlb)) {
-    out$BASE <- as.numeric(adlb$BASE)
-  }
-  if ("TRT01A" %in% names(adlb)) {
-    out$TRT01A <- as.character(adlb$TRT01A)
+
+  adt_col <- first_present(adlb, c("ADT", "LBDTC"))
+  ady_col <- first_present(adlb, c("ADY", "LBDY"))
+  visit_col <- first_present(adlb, c("AVISIT", "VISIT"))
+  out$ADT <- if (is.null(adt_col)) as.Date(rep(NA, nrow(adlb))) else hy_to_date(adlb[[adt_col]])
+  out$ADY <- if (is.null(ady_col)) rep(NA_real_, nrow(adlb)) else as.numeric(adlb[[ady_col]])
+  if (!is.null(visit_col)) out$AVISIT <- as.character(adlb[[visit_col]])
+  if ("BASE" %in% names(adlb)) out$BASE <- as.numeric(adlb$BASE)
+  for (col in intersect(c("ONTRTFL", "ABLFL", "TRT01A"), names(adlb))) {
+    out[[col]] <- as.character(adlb[[col]])
   }
 
   if (!is.null(adsl) && "TRT01A" %in% names(adsl)) {
     arm_map <- unique(adsl[, c("USUBJID", "TRT01A"), drop = FALSE])
     names(arm_map)[2L] <- "TRT01A_ADSL"
     out <- merge(out, arm_map, by = "USUBJID", all.x = TRUE, sort = FALSE)
-    if ("TRT01A" %in% names(out)) {
-      out$TRT01A <- ifelse(is_present_chr(out$TRT01A), out$TRT01A, out$TRT01A_ADSL)
+    out$TRT01A <- if ("TRT01A" %in% names(out)) {
+      ifelse(is_present_chr(out$TRT01A), out$TRT01A, out$TRT01A_ADSL)
     } else {
-      out$TRT01A <- out$TRT01A_ADSL
+      out$TRT01A_ADSL
     }
     out$TRT01A_ADSL <- NULL
   }

@@ -37,69 +37,50 @@ prep_hyslaw_data <- function(adsl,
                              liver_paramcds = c("ALT", "AST", "BILI", "ALP", "ALKPH")) {
   checkmate::assert_data_frame(adsl)
   checkmate::assert_data_frame(adlb)
-  checkmate::assert_string(arm_var)
-  checkmate::assert_string(subject_var)
-  checkmate::assert_string(paramcd_var)
-  checkmate::assert_string(aval_var)
-  checkmate::assert_string(anrhi_var)
-  checkmate::assert_string(adt_var)
-  checkmate::assert_string(ady_var)
+  str_args <- list(
+    arm_var = arm_var, subject_var = subject_var, paramcd_var = paramcd_var,
+    aval_var = aval_var, anrhi_var = anrhi_var, adt_var = adt_var, ady_var = ady_var
+  )
+  for (nm in names(str_args)) checkmate::assert_string(str_args[[nm]], .var.name = nm)
   checkmate::assert_string(population_var, null.ok = TRUE)
   checkmate::assert_flag(ontrt_only)
   checkmate::assert_character(liver_paramcds, min.len = 1L)
 
   adsl <- standardize_adsl(adsl)
   adlb <- standardize_adlb(adlb, adsl)
-
   assert_required_cols(adlb, c(subject_var, paramcd_var, aval_var, anrhi_var), "ADLB")
   assert_required_cols(adsl, c(subject_var, arm_var), "ADSL")
 
-  if (!is.null(population_var) && population_var %in% names(adsl)) {
-    adsl_pop <- adsl[eq_chr(adsl[[population_var]], population_value), , drop = FALSE]
+  adsl_pop <- if (!is.null(population_var) && population_var %in% names(adsl)) {
+    adsl[eq_chr(adsl[[population_var]], population_value), , drop = FALSE]
   } else {
-    adsl_pop <- adsl
+    adsl
   }
 
   labs <- adlb[adlb[[subject_var]] %in% adsl_pop[[subject_var]], , drop = FALSE]
-  labs[[paramcd_var]] <- toupper(trimws(as.character(labs[[paramcd_var]])))
-  labs[[paramcd_var]][labs[[paramcd_var]] == "ALKPH"] <- "ALP"
-  labs <- labs[labs[[paramcd_var]] %in% toupper(liver_paramcds) | labs[[paramcd_var]] == "ALP", , drop = FALSE]
-  labs <- labs[labs[[paramcd_var]] %in% c("ALT", "AST", "BILI", "ALP"), , drop = FALSE]
+  pcode <- toupper(trimws(as.character(labs[[paramcd_var]])))
+  pcode[pcode == "ALKPH"] <- "ALP"
+  labs[[paramcd_var]] <- pcode
+  keep_params <- intersect(unique(c(toupper(liver_paramcds), "ALP")), c("ALT", "AST", "BILI", "ALP"))
+  labs <- labs[labs[[paramcd_var]] %in% keep_params, , drop = FALSE]
 
   if (isTRUE(ontrt_only) && "ONTRTFL" %in% names(labs)) {
-    keep_ontrt <- eq_chr(labs$ONTRTFL, "Y")
     keep_base <- "ABLFL" %in% names(labs) & eq_chr(labs$ABLFL, "Y")
-    labs <- labs[keep_ontrt | keep_base, , drop = FALSE]
+    labs <- labs[eq_chr(labs$ONTRTFL, "Y") | keep_base, , drop = FALSE]
   }
 
   labs[[aval_var]] <- as.numeric(labs[[aval_var]])
   labs[[anrhi_var]] <- as.numeric(labs[[anrhi_var]])
-  labs$RATIO_ULN <- ifelse(
-    !is.na(labs[[anrhi_var]]) & labs[[anrhi_var]] > 0,
-    labs[[aval_var]] / labs[[anrhi_var]],
-    NA_real_
-  )
-  if (adt_var %in% names(labs)) {
-    labs[[adt_var]] <- hy_to_date(labs[[adt_var]])
-  } else {
-    labs[[adt_var]] <- as.Date(rep(NA, nrow(labs)))
-  }
-  if (!ady_var %in% names(labs)) {
-    labs[[ady_var]] <- as.numeric(rep(NA, nrow(labs)))
-  }
+  labs$RATIO_ULN <- safe_ratio(labs[[aval_var]], labs[[anrhi_var]])
+  labs[[adt_var]] <- hy_to_date(hy_col_or(labs, adt_var, as.Date(NA)))
+  labs[[ady_var]] <- hy_col_or(labs, ady_var, NA_real_)
 
   if (!arm_var %in% names(labs)) {
     arm_map <- unique(adsl_pop[, c(subject_var, arm_var), drop = FALSE])
     labs <- merge(labs, arm_map, by = subject_var, all.x = TRUE, sort = FALSE)
   }
+  labs <- labs[!is.na(labs$RATIO_ULN) & is_present_chr(labs[[arm_var]]), , drop = FALSE]
 
-  labs <- labs[
-    !is.na(labs$RATIO_ULN) & is_present_chr(labs[[arm_var]]),
-    ,
-    drop = FALSE
-  ]
-
-  empty <- nrow(labs) == 0L || nrow(adsl_pop) == 0L
   list(
     labs = labs,
     adsl = adsl_pop,
@@ -111,6 +92,6 @@ prep_hyslaw_data <- function(adsl,
     anrhi_var = anrhi_var,
     adt_var = adt_var,
     ady_var = ady_var,
-    empty = empty
+    empty = nrow(labs) == 0L || nrow(adsl_pop) == 0L
   )
 }

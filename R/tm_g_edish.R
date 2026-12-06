@@ -1,28 +1,4 @@
 #' @keywords internal
-format_edish_plot_call <- function(fun_name,
-                                   comment_prefix,
-                                   which,
-                                   color_by,
-                                   log_axes,
-                                   facet,
-                                   annotate_quadrants,
-                                   mark_potential) {
-  paste(
-    sprintf("%stm.hyslaw::%s(", comment_prefix, fun_name),
-    sprintf("%s  classified = classified,", comment_prefix),
-    sprintf("%s  which = %s,", comment_prefix, deparse(which)),
-    sprintf("%s  color_by = %s,", comment_prefix, deparse(color_by)),
-    sprintf("%s  log_axes = %s,", comment_prefix, deparse(log_axes)),
-    sprintf("%s  facet = %s,", comment_prefix, deparse(facet)),
-    sprintf("%s  annotate_quadrants = %s,", comment_prefix, deparse(annotate_quadrants)),
-    sprintf("%s  mark_potential = %s", comment_prefix, deparse(mark_potential)),
-    sprintf("%s)", comment_prefix),
-    sep = "\n"
-  )
-}
-
-
-#' @keywords internal
 build_edish_code_text <- function(adsl_name,
                                   adlb_name,
                                   arm_var,
@@ -36,37 +12,15 @@ build_edish_code_text <- function(adsl_name,
                                   facet,
                                   annotate_quadrants,
                                   mark_potential) {
+  plot_args <- list(
+    classified = "classified", which = which, color_by = color_by, log_axes = log_axes,
+    facet = facet, annotate_quadrants = annotate_quadrants, mark_potential = mark_potential
+  )
   paste(
-    format_classify_code(
-      adsl_name = adsl_name,
-      adlb_name = adlb_name,
-      arm_var = arm_var,
-      population_var = population_var,
-      window_days = window_days,
-      exclude_alp = exclude_alp,
-      compare = compare
-    ),
-    format_edish_plot_call(
-      fun_name = "plot_edish_interactive",
-      comment_prefix = "",
-      which = which,
-      color_by = color_by,
-      log_axes = log_axes,
-      facet = facet,
-      annotate_quadrants = annotate_quadrants,
-      mark_potential = mark_potential
-    ),
+    format_classify_code(adsl_name, adlb_name, arm_var, population_var, window_days, exclude_alp, compare),
+    format_pkg_call("plot_edish_interactive", plot_args, raw_args = "classified"),
     "# Static ggplot2 figure for scripts or reports:",
-    format_edish_plot_call(
-      fun_name = "plot_edish",
-      comment_prefix = "# ",
-      which = which,
-      color_by = color_by,
-      log_axes = log_axes,
-      facet = facet,
-      annotate_quadrants = annotate_quadrants,
-      mark_potential = mark_potential
-    ),
+    format_pkg_call("plot_edish", plot_args, raw_args = "classified", prefix = "# "),
     sep = "\n"
   )
 }
@@ -76,84 +30,41 @@ build_edish_code_text <- function(adsl_name,
 ui_g_edish <- function(id, ...) {
   ns <- shiny::NS(id)
   a <- list(...)
-  shiny::tagList(
-    shinyjs::useShinyjs(),
-    teal.widgets::standard_layout(
-      output = teal.widgets::white_small_well(
-        plotly::plotlyOutput(ns("edish_plot"), height = "560px"),
-        shiny::uiOutput(ns("edish_caption"))
-      ),
-      encoding = shiny::tags$div(
-        shiny::tags$label("Encodings", class = "text-primary"),
-        shiny::tags$div(
-          shiny::tags$label("Treatment / group variable"),
-          hyslaw_picks_ui(ns, "arm_var", a$arm_var)
-        ),
-        shiny::tags$p(
-          class = "help-block",
-          "Default: one panel colored by group (arm imbalance). Facet is optional."
-        ),
+  hyslaw_module_layout(
+    ns = ns,
+    output_tags = list(
+      plotly::plotlyOutput(ns("edish_plot"), height = "560px"),
+      shiny::uiOutput(ns("edish_caption"))
+    ),
+    encoding = hyslaw_common_encodings(
+      ns = ns,
+      a = a,
+      after_arm = shiny::tagList(
+        shiny::tags$p(class = "help-block", "Default: one panel colored by group (arm imbalance). Facet is optional."),
         shiny::radioButtons(
-          inputId = ns("which"),
-          label = "Plot",
+          ns("which"), "Plot",
           choices = c(
             "eDISH (ALT or AST / ULN)" = "edish",
             "mDISH (peak / baseline)" = "mdish",
             "Cholestatic (ALP / ULN)" = "cholestatic"
           ),
           selected = a$which
-        ),
-        shiny::tags$div(
-          shiny::tags$label("Population flag"),
-          hyslaw_picks_ui(ns, "population_var", a$population_var)
-        ),
-        shiny::numericInput(
-          inputId = ns("window_days"),
-          label = "Concurrent window (days)",
-          value = a$window_days,
-          min = 0,
-          step = 1
-        ),
+        )
+      ),
+      after_common = shiny::tagList(
         shiny::radioButtons(
-          inputId = ns("compare"),
-          label = "Threshold operator",
-          choices = c(">=" = ">=", ">" = ">"),
-          selected = a$compare
-        ),
-        shiny::checkboxInput(
-          inputId = ns("exclude_alp"),
-          label = "Exclude concurrent cases with ALP >= cut in window",
-          value = isTRUE(a$exclude_alp)
-        ),
-        shiny::radioButtons(
-          inputId = ns("color_by"),
-          label = "Color points by",
+          ns("color_by"), "Color points by",
           choices = c("Group variable" = "arm", "Screening quadrant" = "quadrant"),
           selected = a$color_by
         ),
+        shiny::checkboxInput(ns("facet"), "Facet by group variable", value = isTRUE(a$facet)),
         shiny::checkboxInput(
-          inputId = ns("facet"),
-          label = "Facet by group variable",
-          value = isTRUE(a$facet)
+          ns("annotate_quadrants"), "Label quadrants on the plot", value = isTRUE(a$annotate_quadrants)
         ),
         shiny::checkboxInput(
-          inputId = ns("annotate_quadrants"),
-          label = "Label quadrants on the plot",
-          value = isTRUE(a$annotate_quadrants)
+          ns("mark_potential"), "Circle biochemical potential / concurrent cases", value = isTRUE(a$mark_potential)
         ),
-        shiny::checkboxInput(
-          inputId = ns("mark_potential"),
-          label = "Circle biochemical potential / concurrent cases",
-          value = isTRUE(a$mark_potential)
-        ),
-        shiny::checkboxInput(
-          inputId = ns("log_axes"),
-          label = "Log10 axes",
-          value = isTRUE(a$log_axes)
-        )
-      ),
-      forms = shiny::tagList(
-        teal.widgets::verbatim_popup_ui(ns("rcode"), button_label = "Show R Code")
+        shiny::checkboxInput(ns("log_axes"), "Log10 axes", value = isTRUE(a$log_axes))
       )
     )
   )
@@ -180,73 +91,13 @@ srv_g_edish <- function(id,
   checkmate::assert_class(data, "reactive")
 
   shiny::moduleServer(id, function(input, output, session) {
-    selectors <- teal.picks::picks_srv(
-      id = "",
-      picks = list(arm_var = arm_var, population_var = population_var),
-      data = data
+    core <- hyslaw_server_core(
+      input, output, data, adsl_name, adlb_name,
+      arm_var, population_var, population_value, window_days, exclude_alp, compare
     )
-    bind_variable_badges(output, selectors)
 
-    iv_r <- shiny::reactive({
-      iv <- shinyvalidate::InputValidator$new()
-      iv$add_rule("window_days", function(value) {
-        if (is.null(value)) {
-          return()
-        }
-        if (length(value) != 1L || is.na(value) || value < 0) {
-          "Window must be a non-negative number."
-        }
-      })
-      iv$enable()
-      iv
-    })
-
-    arm_name_r <- shiny::reactive({
-      selected <- selected_column_name(selectors$arm_var())
-      shiny::validate(shiny::need(
-        length(selected) == 1L && nzchar(selected),
-        "Select a treatment / group variable."
-      ))
-      selected
-    })
-
-    population_name_r <- shiny::reactive({
-      selected <- selected_column_name(selectors$population_var())
-      shiny::validate(shiny::need(
-        length(selected) == 1L && nzchar(selected),
-        "Select a population flag."
-      ))
-      selected
-    })
-
-    classified_r <- shiny::reactive({
-      teal::validate_inputs(iv_r())
-      req_data <- data()
-      shiny::validate(
-        shiny::need(adsl_name %in% names(req_data), sprintf("Dataset '%s' is missing.", adsl_name)),
-        shiny::need(adlb_name %in% names(req_data), sprintf("Dataset '%s' is missing.", adlb_name))
-      )
-      classify_hyslaw(
-        adsl = req_data[[adsl_name]],
-        adlb = req_data[[adlb_name]],
-        arm_var = arm_name_r(),
-        population_var = population_name_r(),
-        population_value = population_value,
-        window_days = input$window_days %||% window_days,
-        exclude_alp = isTRUE(input$exclude_alp),
-        compare = input$compare %||% compare
-      )
-    })
-
-    no_data_r <- shiny::reactive({
-      classified <- classified_r()
-      isTRUE(classified$empty) || NROW(classified$subjects) == 0L
-    })
-
-    plot_r <- shiny::reactive({
-      shiny::validate(shiny::need(!no_data_r(), "No laboratory records available."))
-      plot_edish(
-        classified = classified_r(),
+    plot_opts_r <- shiny::reactive({
+      list(
         which = input$which %||% which,
         color_by = input$color_by %||% color_by,
         log_axes = isTRUE(input$log_axes),
@@ -256,76 +107,55 @@ srv_g_edish <- function(id,
       )
     })
 
+    plot_r <- shiny::reactive({
+      shiny::validate(shiny::need(!core$no_data_r(), "No laboratory records available."))
+      do.call(plot_edish, c(list(classified = core$classified_r()), plot_opts_r()))
+    })
+
     plotly_r <- shiny::reactive({
-      shiny::validate(shiny::need(!no_data_r(), "No laboratory records available."))
-      plot_edish_interactive(
-        classified = classified_r(),
-        which = input$which %||% which,
-        color_by = input$color_by %||% color_by,
-        log_axes = isTRUE(input$log_axes),
-        facet = isTRUE(input$facet),
-        annotate_quadrants = isTRUE(input$annotate_quadrants),
-        mark_potential = isTRUE(input$mark_potential),
-        show_caption = FALSE
-      )
+      shiny::validate(shiny::need(!core$no_data_r(), "No laboratory records available."))
+      do.call(plot_edish_interactive, c(list(classified = core$classified_r(), show_caption = FALSE), plot_opts_r()))
     })
 
     caption_r <- shiny::reactive({
-      if (isTRUE(no_data_r())) {
-        return(NULL)
-      }
-      cur_which <- input$which %||% which
-      classified <- classified_r()
-      axes <- plot_axis_spec(cur_which, classified)
-      plot_edish_caption(cur_which, classified, axes, isTRUE(input$mark_potential))
+      if (isTRUE(core$no_data_r())) return(NULL)
+      opts <- plot_opts_r()
+      classified <- core$classified_r()
+      plot_edish_caption(opts$which, classified, plot_axis_spec(opts$which, classified), opts$mark_potential)
     })
 
-    output$edish_plot <- plotly::renderPlotly({
-      plotly_r()
-    })
-
+    output$edish_plot <- plotly::renderPlotly(plotly_r())
     output$edish_caption <- shiny::renderUI({
       cap <- caption_r()
-      if (is.null(cap)) {
-        return(NULL)
-      }
+      if (is.null(cap)) return(NULL)
       shiny::tags$div(
-        style = paste(
-          "margin-top: 8px;",
-          "font-size: 12px;",
-          "color: #4D4D4D;",
-          "line-height: 1.45;",
-          "white-space: pre-line;"
-        ),
+        style = "margin-top: 8px; font-size: 12px; color: #4D4D4D; line-height: 1.45; white-space: pre-line;",
         cap
       )
     })
 
     source_code_r <- shiny::reactive({
-      build_edish_code_text(
-        adsl_name = adsl_name,
-        adlb_name = adlb_name,
-        arm_var = arm_name_r(),
-        population_var = population_name_r(),
-        window_days = input$window_days %||% window_days,
-        exclude_alp = isTRUE(input$exclude_alp),
-        compare = input$compare %||% compare,
-        which = input$which %||% which,
-        color_by = input$color_by %||% color_by,
-        log_axes = isTRUE(input$log_axes),
-        facet = isTRUE(input$facet),
-        annotate_quadrants = isTRUE(input$annotate_quadrants),
-        mark_potential = isTRUE(input$mark_potential)
+      do.call(
+        build_edish_code_text,
+        c(
+          list(
+            adsl_name = adsl_name, adlb_name = adlb_name,
+            arm_var = core$arm_name_r(), population_var = core$population_name_r(),
+            window_days = input$window_days %||% window_days,
+            exclude_alp = isTRUE(input$exclude_alp),
+            compare = input$compare %||% compare
+          ),
+          plot_opts_r()
+        )
       )
     })
 
-    teal.widgets::verbatim_popup_srv(
-      id = "rcode",
-      verbatim_content = source_code_r,
-      title = "eDISH - R Code"
-    )
+    teal.widgets::verbatim_popup_srv(id = "rcode", verbatim_content = source_code_r, title = "eDISH - R Code")
 
-    list(plot = plot_r, plotly = plotly_r, caption = caption_r, classified = classified_r, no_data = no_data_r)
+    list(
+      plot = plot_r, plotly = plotly_r, caption = caption_r,
+      classified = core$classified_r, no_data = core$no_data_r
+    )
   })
 }
 
@@ -416,62 +246,20 @@ tm_g_edish <- function(label = "eDISH plot",
   compare <- match.arg(compare)
   which <- match.arg(which)
   color_by <- match.arg(color_by)
-  checkmate::assert_string(label)
-  checkmate::assert_string(adsl_name)
-  checkmate::assert_string(adlb_name)
-  checkmate::assert_string(population_value)
-  checkmate::assert_number(window_days, lower = 0, finite = TRUE)
-  checkmate::assert_flag(exclude_alp)
-  checkmate::assert_flag(facet)
-  checkmate::assert_flag(annotate_quadrants)
-  checkmate::assert_flag(mark_potential)
-  checkmate::assert_flag(log_axes)
-
-  selectors <- migrate_hyslaw_selectors(
-    arm_var = arm_var,
-    group_vars = group_vars,
-    population_var = population_var,
-    population_choices = population_choices,
-    adsl_name = adsl_name,
+  for (nm in c("facet", "annotate_quadrants", "mark_potential", "log_axes")) {
+    checkmate::assert_flag(get(nm), .var.name = nm)
+  }
+  new_hyslaw_module(
+    label = label, server = srv_g_edish, ui = ui_g_edish,
+    adsl_name = adsl_name, adlb_name = adlb_name,
+    arm_var = arm_var, population_var = population_var, population_value = population_value,
+    window_days = window_days, exclude_alp = exclude_alp, compare = compare,
+    group_vars = group_vars, population_choices = population_choices,
     fn_name = "tm_g_edish",
+    extra_ui_args = list(
+      which = which, color_by = color_by, facet = facet,
+      annotate_quadrants = annotate_quadrants, mark_potential = mark_potential, log_axes = log_axes
+    ),
     user_env = rlang::caller_env()
-  )
-  arm_var <- selectors$arm_var
-  population_var <- selectors$population_var
-
-  teal::module(
-    label = label,
-    server = srv_g_edish,
-    ui = ui_g_edish,
-    ui_args = list(
-      arm_var = arm_var,
-      population_var = population_var,
-      window_days = window_days,
-      exclude_alp = exclude_alp,
-      compare = compare,
-      which = which,
-      color_by = color_by,
-      facet = facet,
-      annotate_quadrants = annotate_quadrants,
-      mark_potential = mark_potential,
-      log_axes = log_axes
-    ),
-    server_args = list(
-      adsl_name = adsl_name,
-      adlb_name = adlb_name,
-      arm_var = arm_var,
-      population_var = population_var,
-      population_value = population_value,
-      window_days = window_days,
-      exclude_alp = exclude_alp,
-      compare = compare,
-      which = which,
-      color_by = color_by,
-      facet = facet,
-      annotate_quadrants = annotate_quadrants,
-      mark_potential = mark_potential,
-      log_axes = log_axes
-    ),
-    datanames = unique(c(adsl_name, adlb_name))
   )
 }
